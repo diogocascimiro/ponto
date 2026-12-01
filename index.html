@@ -45,6 +45,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:1
 .wrap{max-width:1080px;margin:0 auto;padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:18px}
 header.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
 .band{position:sticky;top:0;z-index:20}
+.band[hidden]{display:none}
 @media (min-width:700px){
   .pin{position:sticky;top:var(--bandH,55px);z-index:15;background:var(--bg);margin-inline:-8px;padding:10px 8px 12px;border-radius:0 0 16px 16px;display:grid;gap:12px;transition:box-shadow .2s}
   body.stuck .pin{box-shadow:0 12px 20px -16px rgba(0,0,0,.5);padding-block:8px 10px;gap:8px}
@@ -374,7 +375,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
 
 </head>
 <body>
-<div class="band"><div class="bandin"><a class="brandbar" href="https://almg.digital" aria-label="ALMG.DIGITAL, todas as ferramentas"><svg viewBox="0 0 64 64" class="mk" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#123b36"/><rect x="13" y="13" width="16" height="16" rx="4.5" fill="#f3f1ea"/><rect x="35" y="13" width="16" height="16" rx="4.5" fill="#f3f1ea" opacity=".5"/><rect x="13" y="35" width="16" height="16" rx="4.5" fill="#f3f1ea" opacity=".5"/><rect x="35" y="35" width="16" height="16" rx="8" fill="#6e0d17"/></svg><span class="wordmark">ALMG<i>.</i><span>DIGITAL</span></span></a></div></div>
+<div class="band" hidden><div class="bandin"><a class="brandbar" href="https://almg.digital" aria-label="ALMG.DIGITAL, todas as ferramentas"><svg viewBox="0 0 64 64" class="mk" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#123b36"/><rect x="13" y="13" width="16" height="16" rx="4.5" fill="#f3f1ea"/><rect x="35" y="13" width="16" height="16" rx="4.5" fill="#f3f1ea" opacity=".5"/><rect x="13" y="35" width="16" height="16" rx="4.5" fill="#f3f1ea" opacity=".5"/><rect x="35" y="35" width="16" height="16" rx="8" fill="#6e0d17"/></svg><span class="wordmark">ALMG<i>.</i><span>DIGITAL</span></span></a></div></div>
 <div class="wrap">
   <div class="pin">
   <header class="top">
