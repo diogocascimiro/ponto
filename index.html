@@ -395,7 +395,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     <div class="stat hero"><span class="k">Banco atual</span><span class="v" id="sBanco">—</span><span class="s" id="sBancoSub"></span></div>
     <div class="stat"><span class="k">Saldo do mês</span><span class="v" id="sMes">—</span><span class="s" id="sMesSub"></span></div>
     <div class="stat"><span class="k">Fim do mês</span><span class="v" id="sFim">—</span><span class="s" id="sFimSub"></span></div>
-    <div class="stat"><span class="k">Para zerar</span><span class="v" id="sZerar">—</span><span class="s">fazendo 10h por dia</span></div>
+    <div class="stat"><span class="k">Para zerar</span><span class="v" id="sZerar">—</span><span class="s" id="sZerarSub">fazendo 10h por dia</span></div>
     <div class="stat"><span class="k">Apurado</span><span class="v" id="sApur">—</span><span class="s" id="sApurSub"></span></div>
   </section>
   </div>
@@ -502,7 +502,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
 
 <script>
 (() => {
-  const OCS = ["", "Convocação", "Jornada", "Férias", "Folga", "Licença", "Eleitoral", "Feriado", "Recesso"];
+  const OCS = ["", "Convocação", "Convocação 11h", "Jornada", "Férias", "Folga", "Licença", "Eleitoral", "Feriado", "Recesso"];
   // Calendário oficial da ALMG — Portaria Psec/DGE nº 67/2025 (dias úteis apenas). Mês 1–12.
   const CAL = {
     2026: {
@@ -552,10 +552,14 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
   let cfg = { jornada: 480, max: 600, min: 240, limiar: 420 }; // mínimo de 4h: art. 12 da DLB 2.761/2020 (redação da DLB 2.893/2026)
   // Jornada reduzida (7h ou 6h): créditos sem convocação, valem só dentro do mês; intervalo de 1h acima de 6h.
   const reduzida = () => cfg.jornada < 480;
+  // Convocação de 11h: o teto do dia passa a 11h (a comum segue o "Máximo apurado/dia").
+  const CONV11 = "Convocação 11h";
+  const convocado = oc => oc === "Convocação" || oc === CONV11;
+  const maxDia = r => r.oc === CONV11 ? Math.max(cfg.max, 660) : cfg.max;
   // Sem convocação, a IntraALMG só apura dentro da janela 7:30–19:00 até a regularização (código 78).
   function apurJanela(r){
     const e = r.e ?? null, end = r.s ?? r.ii ?? null;
-    if (e == null || end == null || reduzida() || r.oc === "Convocação" || r.oc === "Licença") return null;
+    if (e == null || end == null || reduzida() || convocado(r.oc) || r.oc === "Licença") return null;
     if (e >= 450 && end <= 1140) return null;
     const reg = Math.min(end, 1140) - Math.max(e, 450);
     if (reg <= 0) return 0;
@@ -579,7 +583,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     if (oc === "Folga") code = "51";
     else if (e != null) {
       if (oc === "Jornada") code = "63"; else if (oc === "Férias") code = "70"; else if (oc === "Eleitoral") code = "71";
-      else if (oc === "Licença" || oc === "Convocação") code = "-";
+      else if (oc === "Licença" || convocado(oc)) code = "-";
       else if (!reduzida() && (e < 450 || (end != null && end > 1140))) code = "78";
     }
     const reg = (e != null && end != null) ? end - e : null;
@@ -588,11 +592,11 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
       if (reduzida()) {
         const base = reg > 360 ? 60 : 0;
         int = (ii != null && fi != null && s != null) ? Math.max(fi - ii, base) : base;
-        if (oc !== "Licença") apur = reg < cfg.min ? 0 : (reg <= 360 ? reg : (reg <= 420 ? 360 : Math.min(reg - int, cfg.max)));
+        if (oc !== "Licença") apur = reg < cfg.min ? 0 : (reg <= 360 ? reg : (reg <= 420 ? 360 : Math.min(reg - int, maxDia(r))));
       } else {
         const base = reg > cfg.limiar ? 60 : 0;
         int = (ii != null && fi != null && s != null) ? Math.max(fi - ii, base) : base;
-        if (oc !== "Licença") apur = reg < cfg.min ? 0 : (reg <= 360 ? reg : (reg <= cfg.limiar ? 360 : Math.min(reg - int, cfg.max)));
+        if (oc !== "Licença") apur = reg < cfg.min ? 0 : (reg <= 360 ? reg : (reg <= cfg.limiar ? 360 : Math.min(reg - int, maxDia(r))));
       }
       // Hora noturna (art. 40 da DLB 2.761/2020): o tempo apurado entre 22h e 5h conta 20% a mais
       if (apur > 0) {
@@ -609,7 +613,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     const days = businessDays(y, mo);
     const isCur = y === now.getFullYear() && mo === now.getMonth();
     const isPast = new Date(y, mo + 1, 1) <= new Date(now.getFullYear(), now.getMonth(), 1);
-    let soma = 0, dias = 0, folgas = 0, rest = 0, running = 0, semReg = 0;
+    let soma = 0, dias = 0, folgas = 0, running = 0, semReg = 0; const restMax = []; // teto de cada dia que falta
     const rows = days.map(({ d, w }) => {
       const r0 = (mon.dias || {})[d] || {};
       const hol = calAt(y, mo, d);
@@ -621,21 +625,28 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
       if (c.apur != null && oc !== "Férias" && oc !== "Folga") dias++;
       if (oc === "Folga") folgas++;
       const future = isCur ? d >= now.getDate() : !isPast;
-      const emCurso = isCur && d === now.getDate() && r.e != null && r.s == null && !oc; // hoje: entrou e ainda não saiu
-      if ((r.e == null && !oc && future) || emCurso) rest++;
+      const emCurso = isCur && d === now.getDate() && r.e != null && r.s == null && (!oc || convocado(oc)); // hoje: entrou e ainda não saiu
+      if ((r.e == null && (!oc || convocado(oc)) && future) || emCurso) restMax.push(maxDia(r));
       let saldo = null;
       if (oc === "Folga") running -= cfg.jornada, saldo = running;
       else if (c.apur != null) { running += c.apur - (oc === "Férias" ? 0 : cfg.jornada); saldo = running; }
       const past = isCur ? d < now.getDate() : isPast;
-      const missing = past && ex === false && r.e == null && !oc && !hol;
+      const missing = past && ex === false && r.e == null && (!oc || convocado(oc)) && !hol;
       return { d, w, r, c, hol, saldo, missing, today: isCur && d === now.getDate() };
     });
-    const extra = cfg.max - cfg.jornada;
+    const extra = cfg.max - cfg.jornada, rest = restMax.length;
+    const restExtra = restMax.reduce((n, m) => n + m - cfg.jornada, 0);
     const saldoMes = soma - (dias + folgas) * cfg.jornada;
     const anterior = reduzida() ? 0 : (mon.anterior ?? (ant != null ? ant : (mon === month && !ex ? autoAnt : null)) ?? 0);
     const banco = anterior + saldoMes;
-    const fim = banco + rest * extra;
-    const zerar = banco >= 0 ? "Zerado" : (extra > 0 ? Math.ceil(-banco / extra) + (Math.ceil(-banco / extra) === 1 ? " dia" : " dias") : "—");
+    const fim = banco + restExtra;
+    // dias para zerar: primeiro os que faltam no mês, cada um com o seu teto; depois, no máximo comum
+    let nZ = 0, falta = -banco;
+    for (const m of restMax) { if (falta <= 0) break; falta -= m - cfg.jornada; nZ++; }
+    if (falta > 0 && extra > 0) nZ += Math.ceil(falta / extra);
+    const zerar = banco >= 0 ? "Zerado" : (extra > 0 ? nZ + (nZ === 1 ? " dia" : " dias") : "—");
+    const hs = [...new Set(restMax)].sort((a, b) => a - b).map(m => fmt(m).replace(":00", "h"));
+    const ritmo = hs.length ? hs.join(" e ") : fmt(cfg.max).replace(":00", "h");
     // Apuração no formato da IntraALMG: férias, licenças e eleitoral contam a jornada; dias sem registro contam zero.
     const CRED = ["Férias", "Licença", "Eleitoral"];
     const uteis = rows.filter(x => x.r.oc !== "Feriado" && x.r.oc !== "Recesso");
@@ -658,7 +669,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     const ap = { diasUteis: uteis.length, prevista: uteis.length * cfg.jornada, ultimo, parcial: parP, apurada: apP, dif: difP,
       debitos, afastamento: afast, creditos: credAprov, aAprovar: fechado ? 0 : creditos,
       saldoFinal: anterior - debitos + credAprov, comCreditos: anterior + difP, semRegistro: rows.filter(x => x.missing).length };
-    return { rows, soma, dias, folgas, rest, saldoMes, anterior, banco, fim, zerar, semReg, ap, previsto: soma + rest * cfg.max };
+    return { rows, soma, dias, folgas, rest, saldoMes, anterior, banco, fim, zerar, semReg, ap, restExtra, ritmo, previsto: soma + restMax.reduce((n, m) => n + m, 0) };
   }
 
   // Marcações ímpares no ano: dias que já passaram com número ímpar de batidas.
@@ -720,7 +731,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     list("exApurMine", [
       ...(k.semReg ? [{ k: "Diferença se não regularizar", sub: "sem convocação, fora da prorrogação só conta das 7:30 às 19:00", v: a.dif + k.semReg, sign: true, mine: true, cmp: "dif" }] : []),
       ...(a.semRegistro ? [{ k: "Dias sem registro", sub: "dias úteis que passaram sem marcação nem ocorrência", v: a.semRegistro, int: true, mine: true }] : []),
-      { k: "Projeção do mês", sub: k.rest ? "fazendo " + h(cfg.max) + " nos " + k.rest + " dias que faltam" : "mês completo", v: a.dif + k.rest * (cfg.max - cfg.jornada), sign: true, mine: true },
+      { k: "Projeção do mês", sub: k.rest ? "fazendo " + k.ritmo + (k.rest === 1 ? " no dia que falta" : " nos " + k.rest + " dias que faltam") : "mês completo", v: a.dif + k.restExtra, sign: true, mine: true },
     ]);
     list("exExt", [
       { k: "Saldo anterior", sub: red ? "jornada reduzida: o saldo não passa de um mês para outro" : "", v: k.anterior, of: "anterior", sign: true },
@@ -733,7 +744,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     list("exExtMine", [
       ...(k.semReg ? [{ k: "Saldo final se não regularizar", v: k.anterior - Math.max(-(a.dif + k.semReg), 0) + (a.creditos ? Math.max(a.dif + k.semReg, 0) : 0), sign: true, mine: true, cmp: "saldoFinal" }] : []),
       ...(a.aAprovar ? [{ k: "Créditos a aprovar", sub: "diferença positiva do mês, ainda sem aprovação", v: a.aAprovar, mine: true }, { k: "Saldo com os créditos", sub: "depois que os créditos forem aprovados", v: a.comCreditos, sign: true, mine: true }] : []),
-      ...(!red && k.fim !== a.saldoFinal ? [{ k: "Banco no fim do mês", sub: k.rest ? "fazendo " + h(cfg.max) + " por dia até o fim do mês" : "", v: k.fim, sign: true, mine: true }] : []),
+      ...(!red && k.fim !== a.saldoFinal ? [{ k: "Banco no fim do mês", sub: k.rest ? "fazendo " + k.ritmo + " por dia até o fim do mês" : "", v: k.fim, sign: true, mine: true }] : []),
     ]);
     // a conta do extrato
     const conta = $("exConta"); conta.textContent = "";
@@ -807,7 +818,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
       const sel = document.createElement("select");
       sel.className = "oc"; sel.id = "oc-" + row.d; sel.disabled = example;
       sel.setAttribute("aria-label", "Ocorrência dia " + row.d);
-      for (const o of OCS) { const op = document.createElement("option"); op.value = o; op.textContent = o || "—"; sel.appendChild(op); }
+      for (const o of OCS) { const op = document.createElement("option"); op.value = o; op.textContent = o === CONV11 ? "Conv. 11h" : (o || "—"); sel.appendChild(op); }
       sel.value = row.r.oc || "";
       sel.addEventListener("change", () => { setField(row.d, "oc", sel.value || (row.hol ? "" : undefined)); });
       ocCell.appendChild(sel);
@@ -849,8 +860,9 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     }
     if (reduzida()) $("sMesSub").append(document.createElement("br"), Object.assign(document.createElement("span"), { className: "oficial", textContent: "saldo vale só neste mês" }));
     $("sFim").textContent = fmt(k.fim, true) || "0:00"; signClass($("sFim"), k.fim);
-    $("sFimSub").textContent = k.rest + (k.rest === 1 ? " dia restante" : " dias restantes") + " a 10h" + (k.rows.some(r => r.today && r.r.e != null && r.r.s == null && !r.r.oc) ? " (contando hoje)" : "");
+    $("sFimSub").textContent = k.rest + (k.rest === 1 ? " dia restante" : " dias restantes") + " a " + k.ritmo + (k.rows.some(r => r.today && r.r.e != null && r.r.s == null && (!r.r.oc || convocado(r.r.oc))) ? " (contando hoje)" : "");
     $("sZerar").textContent = k.zerar;
+    $("sZerarSub").textContent = "fazendo " + (k.ritmo === fmt(cfg.max).replace(":00", "h") ? k.ritmo : "o máximo") + " por dia";
     $("sApur").textContent = fmt(k.soma);
     $("sApurSub").textContent = "jornada do mês " + fmt((k.dias + k.folgas) * cfg.jornada);
     renderToday(k);
@@ -864,13 +876,13 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     if (!t || t.r.e == null || t.r.s != null) { box.hidden = true; return; }
     const e = t.r.e;
     const need = m => m <= 360 ? m : m + 60; // até o mínimo não há intervalo; acima, soma 1h
-    const sMax = e + need(cfg.max), sJor = e + need(cfg.jornada), sMin = e + cfg.min;
+    const teto = maxDia(t.r), sMax = e + need(teto), sJor = e + need(cfg.jornada), sMin = e + cfg.min;
     box.textContent = "";
     const add = (cls, txt) => { const s = document.createElement("span"); s.className = cls; s.textContent = txt; box.appendChild(s); };
-    const hJ = fmt(cfg.jornada).replace(":00", "h"), hM = fmt(cfg.max).replace(":00", "h");
+    const hJ = fmt(cfg.jornada).replace(":00", "h"), hM = fmt(teto).replace(":00", "h");
     add("muted", "Entrou " + clock(e) + " · " + hJ + " às ");
     add("big", clock(sJor));
-    add("muted", "· " + hM + " às " + clock(sMax) + (sMax > 1140 && !reduzida() ? " (cód. 78)" : "") + (reduzida() ? "" : " · mín. " + fmt(cfg.min).replace(":00", "h") + " às " + clock(sMin)));
+    add("muted", "· " + hM + " às " + clock(sMax) + (sMax > 1140 && !reduzida() && !convocado(t.r.oc) ? " (cód. 78)" : "") + (reduzida() ? "" : " · mín. " + fmt(cfg.min).replace(":00", "h") + " às " + clock(sMin)));
     const nb = document.createElement("div"); nb.className = "notify";
     const pref = { on: true, alvo: "jornada", ...(lsGet("aviso") || {}) }; // marcado por padrão
 if (!("Notification" in window)) { nb.textContent = "Este navegador não mostra avisos."; }
@@ -996,7 +1008,7 @@ nb.appendChild(lbl);
         }
         info = raw.split("\t").slice(sit.test(fields[3] || "") ? 3 : 4).map(f => f.split(/--\s*Selecione/i)[0].split("\n").filter(l => !/^\s*\d+\s*-\s/.test(l)).join(" ").replace(/\s+/g, " ").trim()).filter(letras).join(" · ");
         const ap = (fields[2] || "").match(/\d{1,2}:\d{2}/); ofAp = ap ? parseT(ap[0]) : null;
-        if (applyDay(s.d, times, oc, true)) { const r = month.dias[s.d]; if (r) { if (info) r.info = info; else delete r.info; if (ofAp != null) r.ofAp = ofAp; else delete r.ofAp; } n++; }
+        if (applyDay(s.d, times, oc, true)) { const r = month.dias[s.d]; if (r) { if (info) r.info = info; else delete r.info; if (ofAp != null) r.ofAp = ofAp; else delete r.ofAp; conv11(r); } n++; }
         return;
       }
       const text = fields.slice(1).filter(letras).join(" ");
@@ -1005,11 +1017,18 @@ nb.appendChild(lbl);
     });
     return n;
   }
+  // A IntraALMG não diz de quantas horas foi a convocação: se ela apurou acima do teto comum e a conta fecha com 11h, o dia é de 11h.
+  function conv11(r){
+    if (r.oc !== "Convocação" || r.ofAp == null || calcDay(r).apur === r.ofAp) return;
+    if (calcDay({ ...r, oc: CONV11 }).apur === r.ofAp) r.oc = CONV11;
+  }
   function applyDay(d, times, oc, oficial){
     if (d < 1 || d > 31) return false;
     if (!times.length && !oc && !oficial) return false;
     const r = { ...(month.dias[d] || {}) };
     delete r.e; delete r.ii; delete r.if; delete r.s;
+    // a marca de 11h é feita aqui: a importação só confirma a convocação, ou ainda não a traz (dia sem a saída)
+    if (r.oc === CONV11 && (oc === "Convocação" || (!oc && times.length < 2))) oc = CONV11;
     if (oficial && !oc) delete r.oc; // a Apuração é a fonte: sem ocorrência lá, sem ocorrência aqui
     if (times.length) {
       r.e = times[0];
