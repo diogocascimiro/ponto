@@ -621,7 +621,7 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
       const c = calcDay(r);
       const oc = r.oc || "";
       if (c.apur != null) soma += c.apur;
-      if (c.janela != null && c.apur != null) semReg += c.janela - c.apur;
+      if (c.janela != null && c.apur != null && r.ofAp !== c.apur) semReg += c.janela - c.apur;
       if (c.apur != null && oc !== "Férias" && oc !== "Folga") dias++;
       if (oc === "Folga") folgas++;
       const future = isCur ? d >= now.getDate() : !isPast;
@@ -647,28 +647,30 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     const zerar = banco >= 0 ? "Zerado" : (extra > 0 ? nZ + (nZ === 1 ? " dia" : " dias") : "—");
     const hs = [...new Set(restMax)].sort((a, b) => a - b).map(m => fmt(m).replace(":00", "h"));
     const ritmo = hs.length ? hs.join(" e ") : fmt(cfg.max).replace(":00", "h");
-    // Apuração no formato da IntraALMG: férias, licenças e eleitoral contam a jornada; dias sem registro contam zero.
-    const CRED = ["Férias", "Licença", "Eleitoral"];
+    // Apuração no formato da IntraALMG: férias, licenças, eleitoral e folga contam a jornada; dias sem registro contam zero.
+    // A folga (código 51) sai do banco à parte: a jornada dela entra inteira nos débitos do mês.
+    const CRED = ["Férias", "Licença", "Eleitoral", "Folga"];
     const uteis = rows.filter(x => x.r.oc !== "Feriado" && x.r.oc !== "Recesso");
     let ultimo = 0;
     for (const x of uteis) {
       const emCurso = x.today && x.r.e != null && x.r.s == null;
-      if (!emCurso && (x.c.apur != null || CRED.includes(x.r.oc) || x.r.oc === "Folga" || x.missing)) ultimo = Math.max(ultimo, x.d);
+      if (!emCurso && (x.c.apur != null || CRED.includes(x.r.oc) || x.missing)) ultimo = Math.max(ultimo, x.d);
     }
-    let apP = 0, parP = 0, afast = 0;
+    let apP = 0, parP = 0, afast = 0, debFolgas = 0;
     for (const x of uteis) {
       if (x.d > ultimo) continue;
       parP += cfg.jornada;
+      if (x.r.oc === "Folga") { debFolgas += cfg.jornada; apP += cfg.jornada; continue; }
       if (x.c.apur != null) apP += x.c.apur;
       else if (CRED.includes(x.r.oc)) apP += cfg.jornada;
     }
     const difP = apP - parP;
     const fechado = isPast && !isCur;
-    const debitos = Math.max(-difP, 0), creditos = Math.max(difP, 0);
+    const debitos = Math.max(-difP, 0) + debFolgas, creditos = Math.max(difP, 0);
     const credAprov = fechado ? creditos : 0;
     const ap = { diasUteis: uteis.length, prevista: uteis.length * cfg.jornada, ultimo, parcial: parP, apurada: apP, dif: difP,
-      debitos, afastamento: afast, creditos: credAprov, aAprovar: fechado ? 0 : creditos,
-      saldoFinal: anterior - debitos + credAprov, comCreditos: anterior + difP, semRegistro: rows.filter(x => x.missing).length };
+      debitos, debFolgas, afastamento: afast, creditos: credAprov, aAprovar: fechado ? 0 : creditos,
+      saldoFinal: anterior - debitos + credAprov, comCreditos: anterior + difP - debFolgas, semRegistro: rows.filter(x => x.missing).length };
     return { rows, soma, dias, folgas, rest, saldoMes, anterior, banco, fim, zerar, semReg, ap, restExtra, ritmo, previsto: soma + restMax.reduce((n, m) => n + m, 0) };
   }
 
@@ -735,14 +737,14 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     ]);
     list("exExt", [
       { k: "Saldo anterior", sub: red ? "jornada reduzida: o saldo não passa de um mês para outro" : "", v: k.anterior, of: "anterior", sign: true },
-      { k: "Débitos no mês", v: a.debitos, of: "debitos" },
+      { k: "Débitos no mês", sub: a.debFolgas ? "inclui " + (fmt(a.debFolgas)) + " de folga" : "", v: a.debitos, of: "debitos" },
       { k: "Jornada em afastamento", v: a.afastamento, of: "afastamento" },
       { k: "Créditos aprovados", sub: a.aAprovar ? "a IntraALMG só lança depois da aprovação" : "", v: a.creditos, of: "creditos" },
       { k: "Saldo final", v: a.saldoFinal, of: "saldoFinal", sign: true },
       { k: "Marcações ímpares no ano", v: null, of: "impares", int: true, id: "exImpares" },
     ]);
     list("exExtMine", [
-      ...(k.semReg ? [{ k: "Saldo final se não regularizar", v: k.anterior - Math.max(-(a.dif + k.semReg), 0) + (a.creditos ? Math.max(a.dif + k.semReg, 0) : 0), sign: true, mine: true, cmp: "saldoFinal" }] : []),
+      ...(k.semReg ? [{ k: "Saldo final se não regularizar", v: k.anterior - a.debFolgas - Math.max(-(a.dif + k.semReg), 0) + (a.creditos ? Math.max(a.dif + k.semReg, 0) : 0), sign: true, mine: true, cmp: "saldoFinal" }] : []),
       ...(a.aAprovar ? [{ k: "Créditos a aprovar", sub: "diferença positiva do mês, ainda sem aprovação", v: a.aAprovar, mine: true }, { k: "Saldo com os créditos", sub: "depois que os créditos forem aprovados", v: a.comCreditos, sign: true, mine: true }] : []),
       ...(!red && k.fim !== a.saldoFinal ? [{ k: "Banco no fim do mês", sub: k.rest ? "fazendo " + k.ritmo + " por dia até o fim do mês" : "", v: k.fim, sign: true, mine: true }] : []),
     ]);
@@ -847,9 +849,9 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     $("sMesSub").textContent = k.dias + (k.dias === 1 ? " dia apurado" : " dias apurados") + (k.folgas ? " · " + k.folgas + " folga" + (k.folgas > 1 ? "s" : "") : "");
     const of = month.oficial;
     if (of && of.dif != null) {
-      const ok = of.dif === k.saldoMes;
+      const difOf = of.dif - k.ap.debFolgas, ok = difOf === k.saldoMes; // a IntraALMG mostra a diferença sem descontar as folgas
       const tag = document.createElement("span"); tag.className = "oficial " + (ok ? "ok" : "diff");
-      tag.textContent = "IntraALMG: " + (fmt(of.dif, true) || "0:00") + (ok ? " ✓" : (k.semReg && of.dif === k.saldoMes + k.semReg) ? " · confere com o dia ainda sem regularizar" : " ✗");
+      tag.textContent = "IntraALMG: " + (fmt(difOf, true) || "0:00") + (ok ? " ✓" : (k.semReg && difOf === k.saldoMes + k.semReg) ? " · confere com o dia ainda sem regularizar" : " ✗");
       $("sMesSub").appendChild(document.createElement("br")); $("sMesSub").appendChild(tag);
     }
     if (k.semReg) {
