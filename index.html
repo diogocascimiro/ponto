@@ -882,8 +882,13 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     box.textContent = "";
     const add = (cls, txt) => { const s = document.createElement("span"); s.className = cls; s.textContent = txt; box.appendChild(s); };
     const hJ = fmt(cfg.jornada).replace(":00", "h"), hM = fmt(teto).replace(":00", "h");
+    // Horários de saída que dá para escolher no aviso: jornada, máximo comum e, em convocação de 11h, também as 11h.
+    const saidas = { jornada: [sJor, hJ], max: [sMax, hM] };
+    if (teto !== cfg.max) saidas.comum = [e + need(cfg.max), fmt(cfg.max).replace(":00", "h")];
+    const saida = alvo => saidas[alvo] || (alvo === "comum" ? saidas.max : saidas.jornada); // "comum" num dia normal é o próprio máximo
     add("muted", "Entrou " + clock(e) + " · " + hJ + " às ");
     add("big", clock(sJor));
+    if (saidas.comum) add("muted", "· " + saidas.comum[1] + " às " + clock(saidas.comum[0]));
     add("muted", "· " + hM + " às " + clock(sMax) + (sMax > 1140 && !reduzida() && !convocado(t.r.oc) ? " (cód. 78)" : "") + (reduzida() ? "" : " · mín. " + fmt(cfg.min).replace(":00", "h") + " às " + clock(sMin)));
     const nb = document.createElement("div"); nb.className = "notify";
     const pref = { on: true, alvo: "jornada", ...(lsGet("aviso") || {}) }; // marcado por padrão
@@ -893,8 +898,8 @@ const lab = document.createElement("label"); lab.className = "chk";
 const cb = document.createElement("input"); cb.type = "checkbox"; cb.id = "avisoOn"; cb.checked = !!pref.on;
 lab.append(cb, " Me avisar na hora de sair");
 const sel = document.createElement("select"); sel.id = "avisoAlvo"; sel.setAttribute("aria-label", "Horário do aviso");
-[["jornada", "às " + clock(sJor) + " (" + hJ + ")"], ["max", "às " + clock(sMax) + " (" + hM + ")"]].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; sel.appendChild(o); });
-sel.value = pref.alvo; sel.disabled = !pref.on;
+["jornada", "comum", "max"].filter(v => saidas[v]).forEach(v => { const l = "às " + clock(saidas[v][0]) + " (" + saidas[v][1] + ")"; const o = document.createElement("option"); o.value = v; o.textContent = l; sel.appendChild(o); });
+sel.value = Object.keys(saidas).find(v => saidas[v] === saida(pref.alvo)); sel.disabled = !pref.on;
 cb.addEventListener("change", async () => {
 if (cb.checked && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
 lsSet("aviso", { on: cb.checked, alvo: sel.value }); render();
@@ -914,7 +919,7 @@ nb.appendChild(lbl);
 }
     // Lembrete no celular: abre o Google Agenda com o evento da saída já preenchido (o site não tem login, então quem salva é a pessoa).
     {
-      const alvo = ({ on: true, alvo: "jornada", ...(lsGet("aviso") || {}) }).alvo === "max" ? sMax : sJor;
+      const alvo = saida(({ on: true, alvo: "jornada", ...(lsGet("aviso") || {}) }).alvo)[0];
       const d0 = new Date(); d0.setHours(0, alvo, 0, 0); const d1 = new Date(d0.getTime() + 10 * 60000);
       const p2 = n => String(n).padStart(2, "0");
       const st = d => d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + "T" + p2(d.getHours()) + p2(d.getMinutes()) + "00";
@@ -929,7 +934,7 @@ nb.appendChild(lbl);
     box.appendChild(nb);
     box.hidden = false;
     const p2 = { on: true, alvo: "jornada", ...(lsGet("aviso") || {}) };
-    scheduleAviso(p2 && p2.on && "Notification" in window && Notification.permission === "granted" ? (p2.alvo === "max" ? sMax : sJor) : null, p2 && p2.alvo === "max" ? hM : hJ);
+    scheduleAviso(p2 && p2.on && "Notification" in window && Notification.permission === "granted" ? saida(p2.alvo)[0] : null, saida(p2.alvo)[1]);
   }
 
   let avisoTimer = null, avisoKey = null;
