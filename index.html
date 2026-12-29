@@ -882,10 +882,12 @@ header.top{flex-wrap:nowrap;align-items:center;gap:8px}
     box.textContent = "";
     const add = (cls, txt) => { const s = document.createElement("span"); s.className = cls; s.textContent = txt; box.appendChild(s); };
     const hJ = fmt(cfg.jornada).replace(":00", "h"), hM = fmt(teto).replace(":00", "h");
-    // Horários de saída que dá para escolher no aviso: jornada, máximo comum e, em convocação de 11h, também as 11h.
+    // Horários de saída que dá para escolher no aviso: de hora em hora, do mínimo ao teto do dia.
+    // Jornada, máximo comum e teto têm nome próprio, para a escolha acompanhar o dia e os ajustes; as outras horas ficam em minutos.
     const saidas = { jornada: [sJor, hJ], max: [sMax, hM] };
     if (teto !== cfg.max) saidas.comum = [e + need(cfg.max), fmt(cfg.max).replace(":00", "h")];
-    const saida = alvo => saidas[alvo] || (alvo === "comum" ? saidas.max : saidas.jornada); // "comum" num dia normal é o próprio máximo
+    for (let m = Math.ceil(cfg.min / 60) * 60; m < teto; m += 60) if (m !== cfg.jornada && m !== cfg.max) saidas[m] = [e + need(m), fmt(m).replace(":00", "h")];
+    const saida = alvo => saidas[alvo] || (alvo === "comum" || +alvo >= teto ? saidas.max : saidas.jornada); // "comum" num dia normal é o próprio máximo
     add("muted", "Entrou " + clock(e) + " · " + hJ + " às ");
     add("big", clock(sJor));
     if (saidas.comum) add("muted", "· " + saidas.comum[1] + " às " + clock(saidas.comum[0]));
@@ -898,7 +900,7 @@ const lab = document.createElement("label"); lab.className = "chk";
 const cb = document.createElement("input"); cb.type = "checkbox"; cb.id = "avisoOn"; cb.checked = !!pref.on;
 lab.append(cb, " Me avisar na hora de sair");
 const sel = document.createElement("select"); sel.id = "avisoAlvo"; sel.setAttribute("aria-label", "Horário do aviso");
-["jornada", "comum", "max"].filter(v => saidas[v]).forEach(v => { const l = "às " + clock(saidas[v][0]) + " (" + saidas[v][1] + ")"; const o = document.createElement("option"); o.value = v; o.textContent = l; sel.appendChild(o); });
+Object.keys(saidas).sort((a, b) => saidas[a][0] - saidas[b][0]).forEach(v => { const l = "às " + clock(saidas[v][0]) + " (" + saidas[v][1] + ")"; const o = document.createElement("option"); o.value = v; o.textContent = l; sel.appendChild(o); });
 sel.value = Object.keys(saidas).find(v => saidas[v] === saida(pref.alvo)); sel.disabled = !pref.on;
 cb.addEventListener("change", async () => {
 if (cb.checked && Notification.permission === "default") { try { await Notification.requestPermission(); } catch {} }
